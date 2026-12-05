@@ -1358,6 +1358,8 @@ OPERATOR_REPLY_WORKFLOW = ".github/workflows/operator-reply.yml"
 OLD_REPLY_FORM = ".github/ISSUE_TEMPLATE/ai-reply.yml"       # 옛 `[답변]` 양식(R 번호용) — 2026-11-16 확인 021 로 없앴다. FORM-1 은 새 답변 양식과 작업 요청 양식만 보고, 이 파일이 다시 생기면 오류다
 ANSWER_FORM = ".github/ISSUE_TEMPLATE/ai-answer.yml"        # 새 `[답변]` 양식(대상번호·선택·내용, TG-STD)
 TASK_FORM = ".github/ISSUE_TEMPLATE/ai-task.yml"
+STATUS_FORM = ".github/ISSUE_TEMPLATE/ai-status.yml"        # `[현황]` 양식(진행현황 요청하기 — 필수 칸 없음, 확인 076 ① 승인 2026-12-05)
+OPERATOR_FORM_ROLES = ((ANSWER_FORM, "reply"), (TASK_FORM, "task"), (STATUS_FORM, "status"))      # 양식 파일 → 접수 코드의 양식 종류(operator_loop.FORM_KINDS 의 종류 이름) — CONTRACT-1
 ISSUE_CONFIG = ".github/ISSUE_TEMPLATE/config.yml"
 _TELEGRAM_ENV = {"TELEGRAM_BOT_TOKEN": "${{ secrets.TELEGRAM_BOT_TOKEN }}", "TELEGRAM_CHAT_ID": "${{ secrets.TELEGRAM_CHAT_ID }}"}
 _AI_REQUEST_ENV = {"BEFORE_SHA": "${{ github.event.before }}", "AFTER_SHA": "${{ github.sha }}",
@@ -1939,8 +1941,9 @@ def _form_problems(data, title, label, fields, required, types, options, notice_
 
 
 def check_operator_forms(root, files):
-    """FORM-1: 운영자 요청함의 이슈 양식 둘(`ai-answer.yml` `[답변]`(대상번호), `ai-task.yml` `[요청]`)이 접수 코드(pipeline/operator_loop.py)와 같은 정의인지 — 옛 `ai-reply.yml` 은 2026-11-16 확인 021 로 없앴다 —
-    제목 머리·라벨(`blog-control` 없음)·항목 id·항목 제목·종류·필수 여부·선택지 문구·맨 위 비밀 값 금지 안내(`[요청]` 은 'T3 승인이 아닙니다' 문장도, `[답변]` 은 '대상번호 안내·19 만 써도 019 로 읽는다·승인이 아니다' 문장도)·
+    """FORM-1: 운영자 요청함의 이슈 양식 셋(`ai-answer.yml` `[답변]`(대상번호), `ai-task.yml` `[요청]`, `ai-status.yml` `[현황]`(진행현황 요청하기, 확인 076 ①))이 접수 코드(pipeline/operator_loop.py)와 같은 정의인지 — 옛 `ai-reply.yml` 은 2026-11-16 확인 021 로 없앴다 —
+    제목 머리·라벨(`blog-control` 없음)·항목 id·항목 제목·종류·필수 여부·선택지 문구·맨 위 비밀 값 금지 안내(`[요청]` 은 'T3 승인이 아닙니다' 문장도, `[답변]` 은 '대상번호 안내·19 만 써도 019 로 읽는다·승인이 아니다' 문장도,
+    `[현황]` 은 '승인이 아니고 새 일을 시작하지도 않는다'·'하고 싶은 말은 읽지도 되풀이하지도 않는다' 문장도, 메뉴 이름 `진행현황 요청하기`)·
     드롭다운의 미리 선택(`default`)·`[답변]` 양식의 대상번호 칸 예시(placeholder·설명, `019`) — 와 `config.yml`(빈 이슈 허용 유지·안내 링크 하나). 없앤 옛 양식 `ai-reply.yml` 이 저장소에 다시 생기면 오류다."""
     out = []
     if OLD_REPLY_FORM in files:                 # PyYAML 이 없어도 보는 규칙(파일이 있는지만 본다)
@@ -1955,6 +1958,9 @@ def check_operator_forms(root, files):
         (TASK_FORM, loop_mod.TASK_TITLE_PREFIX, loop_mod.LABEL_TASK, loop_mod.TASK_FIELDS, loop_mod.TASK_REQUIRED, loop_mod.TASK_FIELD_TYPES,
          {"urgency": list(loop_mod.TASK_URGENCY_OPTIONS), "approval": [full for _, full in loop_mod.TASK_APPROVAL_OPTIONS]},
          (loop_mod.TASK_FORM_NOT_T3, loop_mod.TASK_FORM_NUMBERED_ASK), {"urgency": loop_mod.TASK_DEFAULT_INDEX, "approval": loop_mod.TASK_DEFAULT_INDEX}, None, None),
+        # `[현황]` 양식(확인 076 ①): 필수 칸 없음(비운 채 등록만 눌러도 된다), 글 칸 하나, 안내 글이 '승인이 아니고 새 일을 시작하지도 않는다'·'하고 싶은 말은 읽지도 되풀이하지도 않는다' 고 말한다. 메뉴 이름이 정확히 `진행현황 요청하기`
+        (STATUS_FORM, loop_mod.STATUS_TITLE_PREFIX, loop_mod.LABEL_STATUS, loop_mod.STATUS_FIELDS, loop_mod.STATUS_REQUIRED, loop_mod.STATUS_FIELD_TYPES,
+         {}, (loop_mod.STATUS_NOT_APPROVAL_NOTICE, loop_mod.STATUS_UNREAD_NOTICE), {}, None, loop_mod.STATUS_FORM_NAME),
     )
     for rel, title, label, fields, required, types, options, notice_phrases, defaults, examples, name in specs:
         if rel not in files:
@@ -1979,15 +1985,57 @@ def check_operator_forms(root, files):
     return out
 
 
+def _operator_form_contract(root, files):
+    """CONTRACT-1 강화(2026-12-05 확인 076 ①): 운영자 요청함의 양식 파일 셋(`[답변]`·`[요청]`·`[현황]`)이 접수 코드(pipeline/operator_loop.py)가 **실제로 알아보는** 제목·라벨과 맞는지.
+    접수 코드는 제목 머리로 양식을 알아보고(title_kind) 종류마다 라벨(FORM_KINDS)을 붙이므로 ① 코드의 제목 머리 셋이 서로 겹치지 않고(한 제목이 두 양식으로 읽히면 안 된다) 라벨이 서로 다르며 모두 라벨 표(LABEL_STYLES)에 있고
+    ② 양식 파일의 제목(GitHub 은 제목 앞뒤 공백을 지우므로 공백을 뗀 꼴)을 접수 코드가 그 양식의 종류로 읽고 ③ 양식의 라벨이 접수 코드가 그 종류에 붙이는 라벨이며 ④ 검증기의 양식 파일 표(OPERATOR_FORM_ROLES)와 접수 코드의 종류 목록(FORM_KINDS)이 종류 이름으로 빠짐없이 짝이다(한쪽만 고치면 그 양식이 조용히 검사에서 빠진다).
+    FORM-1 이 양식 한 개씩 코드의 **상수**와 글자 그대로 견주는 것과 달리 이 규칙은 코드의 **함수**(title_kind)가 양식의 제목을 알아보는지 본다 — `[현황]` 양식의 제목 `[현황] ` 은 GitHub 에서 `[현황]` 으로 오므로
+    제목 정확 일치도 알아봐야 한다. 오류 수준이다(이 양식으로 올린 이슈가 접수되지 않는 일을 막는다). YAML 문법 오류는 FORM-1 이 알리므로 여기서는 건너뛴다."""
+    out = []
+    kinds = loop_mod.FORM_KINDS
+    heads = [prefix.strip() for _, prefix, _ in kinds]
+    for index, first in enumerate(heads):
+        for second in heads[index + 1:]:
+            if first.startswith(second) or second.startswith(first):
+                out.append(err("CONTRACT-1", f"접수 코드의 양식 제목 머리 `{first}`·`{second}` 가 서로 겹칩니다 — 한 제목이 두 양식으로 읽힐 수 있습니다", "pipeline/operator_loop.py"))
+    labels = [label for _, _, label in kinds]
+    if len(set(labels)) != len(labels) or any(label not in loop_mod.LABEL_STYLES for label in labels):
+        out.append(err("CONTRACT-1", "접수 코드의 양식 라벨이 서로 다르지 않거나 라벨 표(LABEL_STYLES)에 없습니다 — 접수가 라벨을 만들 수 없습니다", "pipeline/operator_loop.py"))
+    wanted = {kind: (prefix, label) for kind, prefix, label in kinds}
+    role_kinds = [kind for _, kind in OPERATOR_FORM_ROLES]
+    for kind in role_kinds:
+        if kind not in wanted:                  # 표가 가리키는 종류를 접수 코드가 모르면 조용히 건너뛰지 않는다(종류 이름을 한쪽만 고친 사고)
+            out.append(err("CONTRACT-1", f"검증기의 양식 파일 표가 가리키는 종류 `{kind}` 가 접수 코드의 양식 종류 목록(FORM_KINDS)에 없습니다", "pipeline/operator_loop.py"))
+    for kind in wanted:
+        if kind not in role_kinds:              # 접수 코드가 알아보는 양식인데 검증기 표에 양식 파일이 없으면 그 양식은 검사되지 않는다
+            out.append(err("CONTRACT-1", f"접수 코드의 양식 종류 `{kind}` 에 해당하는 양식 파일이 검증기의 양식 파일 표(OPERATOR_FORM_ROLES)에 없습니다", "pipeline/operator_loop.py"))
+    for rel, kind in OPERATOR_FORM_ROLES:
+        if rel not in files or kind not in wanted:
+            continue
+        try:
+            data = _load_yaml(read_text(root, rel) or "")
+        except yaml.YAMLError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        title = data.get("title")
+        if not isinstance(title, str) or loop_mod.title_kind(title.strip()) != kind:
+            out.append(err("CONTRACT-1", f"양식의 제목 {_shown(title)} 을(를) 접수 코드가 `{kind}` 양식으로 알아보지 못합니다(접수 코드의 제목 머리 `{wanted[kind][0].strip()}`) — 이 양식으로 올린 이슈는 접수되지 않습니다", rel))
+        if data.get("labels") != [wanted[kind][1]]:
+            out.append(err("CONTRACT-1", f"양식의 labels {_shown(data.get('labels'))} 이(가) 접수 코드가 이 양식에 붙이는 라벨 [`{wanted[kind][1]}`] 과 다릅니다", rel))
+    return out
+
+
 def check_issue_contract(root, files):
     """제어용 이슈 양식(blog-control 라벨)의 제목이 이슈 처리 워크플로의 제목 조건과 맞는지(D-01 재발 방지).
 
     워크플로가 startsWith(github.event.issue.title, '…') 조건을 가지면, 제어용 양식의 제목은 그중 하나로 시작해야
     이슈를 만들었을 때 워크플로가 실행된다(라벨 조건이 함께 있으면 안전망이 되지만 제목도 맞춰 둔다).
+    덧붙임(2026-12-05 확인 076 ①): 운영자 요청함의 양식 셋(`[답변]`·`[요청]`·`[현황]`)은 접수 코드가 실제로 알아보는 제목·라벨과 맞는지도 본다(_operator_form_contract — 오류 수준).
     """
     if yaml is None:
         return []
-    out = []
+    out = _operator_form_contract(root, files)
     templates = {}
     for rel in files:
         if re.match(r"^\.github/ISSUE_TEMPLATE/[^/]+\.ya?ml$", rel):

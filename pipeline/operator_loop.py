@@ -6,6 +6,7 @@
 운영자 휴대폰 텔레그램으로 보낸다. 운영자는 GitHub 의 New issue 메뉴에서 양식(`[답변]` 결정·확인에 답하기, `[요청]` 새 일 맡기기)으로 답하고, 이슈가 열리면 워크플로
 (`[공통] 운영자 응답 접수`)가 접수 확인(이슈 코멘트 + 텔레그램)을 보낸다. AI 세션은 그 이슈를 공개 REST 로 감시해 이어서 진행한다.
 접수는 이슈를 열 때 한 번뿐이다. 접수 뒤에 그 이슈의 제목·본문이 고쳐지면(`edited`, 확인 032 ①·결함 D-437) 접수·승인은 하지 않고 '고쳐졌습니다' 폰 알림 한 통만 보낸다(run_edited — 코멘트·라벨·GitHub 읽기와 쓰기가 없다).
+새 이슈 화면의 `진행현황 요청하기` 양식(`[현황]`, 확인 076 ①)은 운영자가 지금 진행현황을 물을 때 쓴다 — 소유자가 열면 고정 접수 코멘트·라벨·폰 알림 한 통만 하고(본문은 읽지 않는다) 승인으로도 새 일로도 세지 않는다. 답은 AI 세션이 현황 알림으로 한다(docs/AGENT_RUNBOOK.md J13).
 설명: docs/ARCHITECTURE.md §4-6 / 운영자용 안내: 인수인계/운영자_요청함_사용법.md / 규칙: docs/SECURITY_GUARDRAILS.md G-S9(응답 이슈 신뢰)·G-C13(푸시 알림 워크플로)
 
 원칙
@@ -594,8 +595,11 @@ LABEL_REPLY = "운영자응답"
 LABEL_TASK = "운영자요청"
 REPLY_TITLE_PREFIX = "[답변] "
 TASK_TITLE_PREFIX = "[요청] "
+LABEL_STATUS = "운영자현황요청"
+STATUS_TITLE_PREFIX = "[현황] "
 LABEL_STYLES = {LABEL_REPLY: ("1d76db", "운영자가 AI 의 요청에 답한 이슈(양식 [답변])"),
-                LABEL_TASK: ("5319e7", "운영자가 AI 에게 맡긴 새 일(양식 [요청])")}
+                LABEL_TASK: ("5319e7", "운영자가 AI 에게 맡긴 새 일(양식 [요청])"),
+                LABEL_STATUS: ("0e8a16", "운영자가 진행현황을 물은 이슈(양식 [현황])")}
 ACK_MARK = "<!-- ack:v1 -->"            # 접수 코멘트의 맨 앞 표지(멱등 검사). 사람이 같은 글을 써도 작성자가 봇이어야 인정한다
 BOT_LOGIN = "github-actions[bot]"
 # (필드 id, 이슈 본문의 항목 제목) — 이슈 양식이 만드는 `### 제목` 과 글자 그대로 같아야 한다
@@ -650,6 +654,17 @@ TASK_FORM_NOT_T3 = "이 양식은 T3 승인이 아닙니다"          # `[요청
 REQUEST_ID_EXAMPLE = notify.display_id("R-001")                                       # 양식·안내의 예시 번호 `r001`(검증기 FORM-1 이 양식의 placeholder·안내와 대조한다)
 REQUEST_ID_NOTICE = f"텔레그램 메시지 맨 위의 `{REQUEST_ID_EXAMPLE}` 같은 번호"        # `[답변]` 양식 맨 위 안내 글에 있어야 하는 문구(검증기 FORM-1)
 TASK_FORM_NUMBERED_ASK = f"번호 있는 `결정 부탁`(`{REQUEST_ID_EXAMPLE}` 같은 번호)으로 따로 묻고"      # `[요청]` 양식 안내 글·접수 코멘트·사용법이 같은 문구로 말한다(검증기 FORM-1·문서 시험)
+# `[현황]` 양식(진행현황 요청하기, 운영자 확인 076 ① 승인 — 이슈 #329, 2026-12-05): 지금 진행현황을 알려 달라는 한 줄 요청이다. 필수 칸이 없고(제목 그대로 '등록' 만 눌러도 된다)
+# `하고 싶은 말` 칸은 비워도 되며 **접수 코드가 읽지도 되풀이하지도 않는다**(parse_status 는 본문을 받지도 않는다). 접수(코멘트·라벨·폰 한 통)는 소유자 판정을 통과한 `opened` 이벤트에만 한다.
+# **`[현황]` 은 승인이 아니고 새 일도 아니다**(G-S9 그대로): 승인을 읽는 함수(parse_reply·earlier_answer)는 이 제목을 양식으로 알아보지 않는다. AI 의 답은 코드가 아니라 절차다(docs/AGENT_RUNBOOK.md J13).
+STATUS_FORM_NAME = "진행현황 요청하기"                       # 양식 메뉴 이름 — 사용법 문서가 그대로 인용한다(검증기 FORM-1 이 정확히 이 이름을 요구한다)
+STATUS_FIELDS = (("memo", "하고 싶은 말"),)
+STATUS_REQUIRED = ()                                        # 필수 칸 없음
+STATUS_FIELD_TYPES = {"memo": "textarea"}
+STATUS_NOT_APPROVAL_NOTICE = "이 양식은 승인이 아니고 새 일을 시작하지도 않습니다"      # `[현황]` 양식 맨 위 안내 글에 있어야 하는 문장(검증기 FORM-1)
+STATUS_UNREAD_NOTICE = "읽지도 되풀이하지도 않습니다"          # 같은 안내 글에 있어야 하는 문구 — `하고 싶은 말` 은 접수 코멘트·폰이 읽지도 되풀이하지도 않는다(검증기 FORM-1)
+# 양식 종류 표: (종류, 제목 머리, 라벨) — 양식 파일(.github/ISSUE_TEMPLATE/)의 title·labels 와 글자 그대로 같아야 한다(검증기 FORM-1·CONTRACT-1). 제목 머리는 서로 겹치지 않는다(한 제목은 한 종류로만 읽힌다).
+FORM_KINDS = (("reply", REPLY_TITLE_PREFIX, LABEL_REPLY), ("task", TASK_TITLE_PREFIX, LABEL_TASK), ("status", STATUS_TITLE_PREFIX, LABEL_STATUS))
 CHOICE_RE = re.compile(r"[A-Za-z0-9가-힣]{1,3}")
 _NO_RESPONSE = ("_no response_", "no response")
 MAX_EVENT_BYTES = 2_000_000
@@ -805,6 +820,53 @@ def _parse_answer(body):
     return Submission("answer", target if target_kind == "request" else "", "", "", bool(choice_problem), len(values.get(label_of["memo"], "")), "", False, target, choice_no, padded)
 
 
+def _owner_gate(login, association, owner):
+    """신뢰 판정(모든 양식이 먼저 거치는 한 곳): 통과하면 None, 아니면 Refusal(no_owner·not_owner·not_owner_association). 작성자 login 이 저장소 소유자와 같고(ASCII 영문 대소문자만 무시 —
+    login 이 GitHub 계정 이름 모양(`_LOGIN_RE`)이 아니면 비교하기 전에 거절) author_association 이 정확히 `OWNER` 일 때만 통과한다. 둘 다 이벤트 JSON 의 값이고 이슈 본문·제목의 글은 보지 않는다.
+    유니코드 접기(`casefold`)는 쓰지 않는다: `ſhine88pc`(U+017F) 같은 글자가 `shine88pc` 로 접혀 통과하는 일이 없게(독립 검증 N-6)."""
+    owner_name = str(owner or "")
+    if not _LOGIN_RE.fullmatch(owner_name):
+        return Refusal("no_owner", ())
+    if not (isinstance(login, str) and _LOGIN_RE.fullmatch(login)) or login.lower() != owner_name.lower():
+        return Refusal("not_owner", ())
+    if association != "OWNER":
+        return Refusal("not_owner_association", ())
+    return None
+
+
+def is_status_title(title):
+    """제목이 `[현황]` 양식인가. 정확히 `[현황]`(GitHub 은 제목 끝 공백을 지우므로 양식이 채워 준 `[현황] ` 만 올려도 이 꼴이다)이거나 `[현황]` 바로 뒤에 ASCII 공백 하나가 오는 제목(`[현황] 뒤에 글`)만 참이다.
+    `[답변]`·`[요청]` 의 머리 검사(`[답변]` 뒤에 무엇이 와도 됨)보다 **더 엄격하다**: `[현황]진행` 처럼 공백 없이 붙은 글·앞 공백·전각 괄호(`［현황］`)·낱자로 풀어 쓴(NFD) 한글·글자 사이 공백·`[현황]` 이 중간에 있는 제목은
+    모두 거짓이다(양식을 흉내 낸 제목이 접수되지 않게). 글이 아닌 값(None·숫자)은 거짓이다."""
+    head = title if isinstance(title, str) else ""
+    return head == STATUS_TITLE_PREFIX.rstrip() or head.startswith(STATUS_TITLE_PREFIX)
+
+
+def title_kind(title):
+    """GitHub 이 이슈에 실어 주는 제목(끝 공백 없음)이 접수 코드에서 어느 양식인가: `reply`(`[답변]`)·`task`(`[요청]`)·`status`(`[현황]`) 또는 빈 글(양식 아님). 제목 머리는 서로 겹치지 않아 한 제목은 한 종류로만 읽힌다.
+    검증기 CONTRACT-1 이 양식 파일의 제목을 이 함수로 읽어 접수 코드가 알아보는 종류와 라벨이 같은지 본다(`parse_reply` 의 머리 검사와 같은 규칙 — `[답변]`·`[요청]` 은 머리 글자만 본다)."""
+    head = title if isinstance(title, str) else ""
+    if is_status_title(head):
+        return "status"
+    if head.startswith(REPLY_TITLE_PREFIX.rstrip()):
+        return "reply"
+    if head.startswith(TASK_TITLE_PREFIX.rstrip()):
+        return "task"
+    return ""
+
+
+def parse_status(title, login, association, owner):
+    """`[현황]`(진행현황 요청하기) 이슈 하나를 판정한다 → Submission("status") 또는 Refusal. 소유자 판정이 먼저고(`parse_reply` 와 같은 `_owner_gate` — 작성자 login 이 저장소 소유자이고 author_association 이 OWNER),
+    그다음 제목이 `[현황]` 양식이어야 한다(is_status_title). **이슈 본문은 받지도 않는다**: 이 양식에서 읽을 값이 없고(`하고 싶은 말` 칸은 읽지도 되풀이하지도 않는다) 승인·선택·번호를 읽는 길이 아니다.
+    돌려주는 Submission 은 종류 `status` 뿐이고 나머지 칸은 모두 비어 있다 — `[현황]` 은 승인이 아니고 새 일도 아니다(G-S9). `[답변]`·`[요청]` 제목은 여기서 거절된다(`not_form`)."""
+    refused = _owner_gate(login, association, owner)
+    if refused is not None:
+        return refused
+    if not is_status_title(title):
+        return Refusal("not_form", ())
+    return Submission("status", "", "", "", False, 0, "", False)
+
+
 def parse_reply(title, body, login, association, owner):
     """응답·요청 이슈 하나를 판정한다 → Submission(접수할 것) 또는 Refusal(사유 코드, 양식 문제 목록).
 
@@ -815,13 +877,9 @@ def parse_reply(title, body, login, association, owner):
     `[요청]` 은 접수만 한다 — T3 승인이 아니다(독립 검증 B-1): 진행 범위(논의·준비까지 / 구현·시험까지)만 읽는다.
     `[답변]` 은 본문 항목 제목으로 두 양식을 가른다(answer_form_kind): `### 대상번호` 가 있으면 새 양식(대상번호·선택·내용 — Submission kind `answer`, 승인 낱말이 없다), `### 요청 번호` 가 있으면 옛 양식(위 설명 그대로),
     둘 다 있으면 모양 오류, 둘 다 없으면 옛 분기가 옛 문구로 거절한다."""
-    owner_name = str(owner or "")
-    if not _LOGIN_RE.fullmatch(owner_name):
-        return Refusal("no_owner", ())
-    if not (isinstance(login, str) and _LOGIN_RE.fullmatch(login)) or login.lower() != owner_name.lower():
-        return Refusal("not_owner", ())
-    if association != "OWNER":
-        return Refusal("not_owner_association", ())
+    refused = _owner_gate(login, association, owner)             # 소유자 판정이 먼저(`[현황]` 양식도 같은 판정 — parse_status)
+    if refused is not None:
+        return refused
     head = str(title or "")
     if head.startswith(REPLY_TITLE_PREFIX.rstrip()):
         form = answer_form_kind(body)                   # 본문 제목으로 어느 양식인지 가린다: `### 대상번호` = 새 양식, `### 요청 번호` = 옛 양식, 둘 다 있으면 모양 오류, 둘 다 없으면 옛 분기가 옛 문구로 거절
@@ -896,6 +954,18 @@ def task_comment(sub):
     notes = [f"- 이 양식은 T3 승인이 아닙니다. T3(광고 표면·시크릿·계정·삭제·`mode` 변경·새 플랫폼 등)가 필요하면 AI 가 {TASK_FORM_NUMBERED_ASK}, "
              "그때 `[답변]` 양식으로 답해 주세요."] if sub.approval_yes else []
     return _compose(head, notes)
+
+
+STATUS_ACK_HEAD = "접수했습니다 — 진행현황 요청."
+STATUS_ACK_TAIL = ("AI 세션이 열려 있으면 곧 현황 알림(텔레그램)으로 답하고, 닫혀 있으면 다음 세션에서 답합니다. "
+                   "이 글은 승인으로 세지 않고 새 일로 시작하지도 않습니다.")
+STATUS_SECRET_NOTE = ACK_TAIL.splitlines()[-1]               # 비밀 값 금지 안내 한 줄 — 다른 접수 코멘트와 같은 문장(ACK_TAIL 의 둘째 줄)
+
+
+def status_comment():
+    """`[현황]` 접수 코멘트(마크다운): 맨 앞 표지·한 줄 요약·고정 안내·비밀 값 금지 안내(맨 앞 표지와 마지막 안내 줄은 다른 접수 코멘트와 같다). 인자가 없다 — 이슈의 제목·본문·작성자 글은 물론
+    이슈 번호도 싣지 않는다(고정 문장뿐이라 `하고 싶은 말` 칸의 글이 코멘트로 되풀이될 길이 없다)."""
+    return f"{ACK_MARK}\n{STATUS_ACK_HEAD}\n\n{STATUS_ACK_TAIL}\n{STATUS_SECRET_NOTE}"
 
 
 OLD_TARGET_NOTE = "- 옛 R 번호 요청에는 새 양식으로 승인할 수 없습니다 — 이 답은 접수만 합니다(옛 R 번호용 양식은 없어졌습니다). 승인이 필요하면 AI 가 새 번호의 확인 요청으로 다시 묻습니다."
@@ -1098,6 +1168,7 @@ EDIT_REFUSAL_LINES = {
     "not_owner_association": "알리지 않음: 작성자 권한이 소유자(OWNER)가 아닙니다(텔레그램 없음)",
     "not_form": "알리지 않음: 제목이 [답변]·[요청] 양식 이슈가 아닙니다",
 }
+EDIT_STATUS_LINE = "알리지 않음: [현황] 이슈는 새로 열릴 때 한 번만 접수하고 고친 글은 알리지 않습니다(텔레그램 없음)"      # 확인 074 ② 아니요(고친 글 알림은 승인 범위가 아니다) — `[현황]` 은 고쳐도 아무것도 하지 않는다
 EDIT_TEXT_KEYS = ("title", "body")          # 이슈에서 고칠 수 있는 글 — 이벤트의 changes 에는 이 두 칸의 **이전** 글(`from`)만 온다
 
 
@@ -1135,6 +1206,10 @@ def run_edited(event, environ, notifier, out):
     issue = issue if isinstance(issue, dict) else {}
     user = issue.get("user") if isinstance(issue.get("user"), dict) else {}
     owner = _owner_of(environ)
+    if is_status_title(issue.get("title")):          # `[현황]` 은 고쳐져도 알리지 않는다(접수는 새로 열릴 때 한 번뿐). 소유자 판정은 접수와 같은 한 곳(_owner_gate)이 먼저 하고 사유 줄도 같다
+        gate = _owner_gate(user.get("login"), issue.get("author_association"), owner)
+        out(EDIT_LOG_PREFIX + (EDIT_REFUSAL_LINES[gate.code] if gate is not None else EDIT_STATUS_LINE))
+        return 0
     result = parse_reply(issue.get("title"), issue.get("body"), user.get("login"), issue.get("author_association"), owner)
     if isinstance(result, Refusal) and result.code in EDIT_REFUSAL_LINES:
         out(EDIT_LOG_PREFIX + EDIT_REFUSAL_LINES[result.code])
@@ -1191,7 +1266,8 @@ def _owner_of(environ):
 
 def run_ack(environ, notifier, root, out, api=None, sleep=time.sleep):
     """열린 이슈 한 개를 접수한다. 종료 코드는 항상 0. 소유자가 아니면 아무것도 하지 않는다(로그 한 줄). 순서: 판정 → 라벨 → 코멘트(한 번) → 텔레그램(이번에 코멘트를 새로 단 때만).
-    접수 뒤에 고쳐진(`edited`) 이슈는 접수하지 않고 run_edited 가 폰 알림 한 통만 보낸다(승인으로 읽지 않는다). 그 밖의 이벤트(다른 이름·다른 종류)는 아무것도 하지 않는다."""
+    접수 뒤에 고쳐진(`edited`) 이슈는 접수하지 않고 run_edited 가 폰 알림 한 통만 보낸다(승인으로 읽지 않는다). 그 밖의 이벤트(다른 이름·다른 종류)는 아무것도 하지 않는다.
+    `[현황]`(진행현황 요청하기) 이슈는 본문을 읽지 않고(parse_status) 고정 코멘트 한 번·라벨 `운영자현황요청`·폰 알림 한 통만 한다 — 승인도 새 일도 아니다."""
     event = read_event(environ)
     action = event.get("action") if event is not None else None
     if event is None or environ.get("GITHUB_EVENT_NAME") != "issues" or action not in ("opened", EDIT_ACTION):
@@ -1203,7 +1279,10 @@ def run_ack(environ, notifier, root, out, api=None, sleep=time.sleep):
     issue = issue if isinstance(issue, dict) else {}
     number = issue.get("number")
     user = issue.get("user") if isinstance(issue.get("user"), dict) else {}
-    result = parse_reply(issue.get("title"), issue.get("body"), user.get("login"), issue.get("author_association"), _owner_of(environ))
+    if is_status_title(issue.get("title")):          # `[현황]` 은 본문을 읽지 않는 별도 판정(parse_status) — 승인·선택을 읽는 parse_reply 를 거치지 않는다
+        result = parse_status(issue.get("title"), user.get("login"), issue.get("author_association"), _owner_of(environ))
+    else:
+        result = parse_reply(issue.get("title"), issue.get("body"), user.get("login"), issue.get("author_association"), _owner_of(environ))
     if isinstance(result, Refusal) and result.code in REFUSAL_LINES:
         out(f"운영자 응답 접수: {REFUSAL_LINES[result.code]}")
         return 0
@@ -1219,7 +1298,8 @@ def run_ack(environ, notifier, root, out, api=None, sleep=time.sleep):
     form = answer_form_kind(issue.get("body")) if is_reply else ""        # new | old | mixed | none — 새 양식(대상번호)의 모양 오류만 폰으로도 회신한다(옛 양식·번호 없는 글·`[요청]` 은 옛 동작 그대로)
     new_form = form in ("new", "mixed")
     failures = 0
-    label = LABEL_REPLY if is_reply else LABEL_TASK
+    is_status = isinstance(result, Submission) and result.kind == "status"
+    label = LABEL_STATUS if is_status else (LABEL_REPLY if is_reply else LABEL_TASK)
     present = {str(item.get("name")) for item in issue.get("labels") or () if isinstance(item, dict)}
     if label not in present:
         try:
@@ -1239,6 +1319,8 @@ def run_ack(environ, notifier, root, out, api=None, sleep=time.sleep):
         replaced = earlier_answer(api, number, result.target, _owner_of(environ), out)
         text = answer_comment(result, replaced)
         summary = f"- 이슈 #{number}: 대상번호 {result.target} 의 답을 접수했습니다(선택 {result.choice_no or '없음'})" + (f" · 이슈 #{replaced} 을 대체" if replaced else "")
+    elif is_status:
+        text, summary = status_comment(), f"- 이슈 #{number}: 진행현황 요청을 접수했습니다(승인·새 일이 아니고 본문은 읽지 않습니다)"
     else:
         text, summary = task_comment(result), f"- 이슈 #{number}: 새 일 요청을 접수했습니다(긴급도 {result.urgency})"
     try:
@@ -1266,6 +1348,8 @@ def run_ack(environ, notifier, root, out, api=None, sleep=time.sleep):
             sent = notifier.notify_reply_received(result.request_id, result.answer, number, choice=result.choice, buttons=buttons)
         elif result.kind == "answer":
             sent = notifier.notify_answer_received(result.target, result.choice_no, number, replaced=replaced, buttons=buttons)
+        elif is_status:
+            sent = notifier.notify_status_received(number, buttons=buttons)
         else:
             sent = notifier.notify_task_received(number, result.urgency, result.approval_yes, buttons=buttons)
         if sent.sent:

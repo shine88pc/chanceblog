@@ -16,7 +16,7 @@ COPILOT = (ROOT / ".github" / "copilot-instructions.md").read_text(encoding="utf
 AGENTS = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
 REQUESTS_README = (ROOT / "인수인계" / "요청함" / "README.md").read_text(encoding="utf-8")
 CODE_REVIEW_LIMIT = 4000     # Copilot 코드 리뷰는 지침 파일마다 앞 4,000자만 읽는다(GitHub 문서)
-JOBS = {f"J{n}" for n in range(1, 13)}
+JOBS = {f"J{n}" for n in range(1, 14)}      # J13: 진행현황 요청 처리(`[현황]` 양식, 확인 076 ①, 2026-12-05)
 
 
 def job_numbers(text, pattern):
