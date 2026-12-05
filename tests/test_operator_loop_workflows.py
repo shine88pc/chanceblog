@@ -426,7 +426,7 @@ class NothingExistingReactsTest(unittest.TestCase):
     def test_the_existing_forms_and_workflows_keep_their_triggers(self):
         self.assertEqual(load("issue-edit.yml")["on"]["issues"], {"types": ["opened"]})
         self.assertEqual(load("sync-issue-form.yml")["on"]["push"]["branches"], ["main"])
-        self.assertEqual(sorted(path.name for path in TEMPLATES.iterdir()), ["ai-answer.yml", "ai-task.yml", "blog_control.yml", "config.yml", "page-edit.yml"])
+        self.assertEqual(sorted(path.name for path in TEMPLATES.iterdir()), ["ai-answer.yml", "ai-status.yml", "ai-task.yml", "blog_control.yml", "config.yml", "page-edit.yml"])      # ai-status.yml: 진행현황 요청하기 `[현황]`(확인 076 ①, 2026-12-05)
 
     def test_the_old_answer_form_is_gone_and_nothing_in_the_checker_or_the_guidance_points_at_it(self):
         """확인 021(2026-11-16, 운영자 승인 이슈 #217): 옛 `[답변]` 양식 `ai-reply.yml`(이전 R 번호용)을 없앴다 — 파일이 다시 생기지 않고, 검증기·접수 코드·새 양식·작업 요청 양식·사용법이 그 메뉴 이름을 가리키지 않는다.

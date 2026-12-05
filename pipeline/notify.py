@@ -645,6 +645,13 @@ class Notifier:
         except Exception as exc:  # noqa: BLE001
             return self._result(False, False, None, INTERNAL_ERROR, type(exc).__name__)
 
+    def notify_status_received(self, issue_number, buttons=None):
+        """운영자의 진행현황 요청 이슈(양식 `[현황]`, 확인 076 ①)를 접수했다는 확인 한 통(평문). 글은 이슈 번호와 고정 문장뿐이다."""
+        try:
+            return self.send_message(format_status_received(issue_number), buttons=buttons)
+        except Exception as exc:  # noqa: BLE001
+            return self._result(False, False, None, INTERNAL_ERROR, type(exc).__name__)
+
     def notify_notice(self, no, fields, urgency="보통", work="", pr=None, buttons=None, more=0):
         """번호 있는 표준 알림 한 통(HTML) — 진행 현황 `P001`·병합 요청 `M001`·확인 요청 `001`(TG-STD). no·fields 는 operator_loop.parse_request 가 검증한 값이다.
         병합 요청의 PR 제목에 비밀 모양·보이지 않는 글자가 있으면 **고치거나 자르지 않고 보내지 않는다**(Result.reason = REFUSED)."""
@@ -807,6 +814,15 @@ def format_task_received(issue_number, urgency, approval_yes):
     approval_yes 는 이름만 옛것이다 — 뜻은 '진행 범위가 구현·시험까지인가'이고 `[요청]` 은 T3 승인이 아니다(독립 검증 B-1)."""
     return (f"{OK_MARK} 새 일 요청 접수(이슈 #{_positive_int(issue_number, 'issue_number')}) · 긴급도 {clean_text(urgency, 10)}"
             + (" · 진행 범위 구현까지(T3 제외)" if approval_yes else " · 논의·준비까지만"))
+
+
+STATUS_RECEIVED_TAIL = "AI 세션이 현황 알림으로 답합니다. 이 요청은 승인이 아니고 새 일도 아닙니다."
+
+
+def format_status_received(issue_number):
+    """진행현황 요청 이슈(양식 `[현황]`, 확인 076 ①) 접수 확인의 평문: `✅ 진행현황 요청 접수(이슈 #14) — AI 세션이 현황 알림으로 답합니다. 이 요청은 승인이 아니고 새 일도 아닙니다.`
+    싣는 값은 이슈 번호(양의 정수)와 고정 문장뿐이다 — 이슈의 제목·본문·작성자 글은 어느 것도 싣지 않는다. 번호가 어긋나면 ValueError."""
+    return f"{OK_MARK} 진행현황 요청 접수(이슈 #{_positive_int(issue_number, 'issue_number')}) — {STATUS_RECEIVED_TAIL}"
 
 
 # ---- 알림 번호와 표준 메시지 3종(TG-STD — 운영자 승인 2026-11-06, 계획 R-165) ----------------------------------------------
@@ -1137,6 +1153,10 @@ def notify_reply_received(request_id, answer, issue_number, choice="", buttons=N
 
 def notify_task_received(issue_number, urgency, approval_yes, buttons=None, notifier=None):
     return (notifier or Notifier()).notify_task_received(issue_number, urgency, approval_yes, buttons=buttons)
+
+
+def notify_status_received(issue_number, buttons=None, notifier=None):
+    return (notifier or Notifier()).notify_status_received(issue_number, buttons=buttons)
 
 
 def notify_notice(no, fields, urgency="보통", work="", pr=None, buttons=None, more=0, notifier=None):
