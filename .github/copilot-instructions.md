@@ -1,6 +1,10 @@
 # Copilot 지침
 
-이 저장소의 규칙 정본은 [`AGENTS.md`](../AGENTS.md)다. 아래는 Copilot용 핵심 요약이다. 일의 절차는 [`docs/AGENT_RUNBOOK.md`](../docs/AGENT_RUNBOOK.md), 위임 설계는 [`docs/AGENT_DELEGATION.md`](../docs/AGENT_DELEGATION.md).
+이 저장소의 규칙 정본은 [`AGENTS.md`](../AGENTS.md)다. 일의 절차는 [`docs/AGENT_RUNBOOK.md`](../docs/AGENT_RUNBOOK.md), 위임 설계는 [`docs/AGENT_DELEGATION.md`](../docs/AGENT_DELEGATION.md).
+
+## UI·디자인 작업이면 먼저
+
+UI·HTML/CSS·레이아웃·대시보드·GUI 작업은 코드 전 [`SKILL.md`](skills/clean-editorial-ui/SKILL.md)·[`tokens.css`](skills/clean-editorial-ui/tokens.css) 먼저 읽고 따른다(AGENTS.md §2-2): Warm Paper+Deep Forest Green, WCAG AA 4.5:1/3:1, 본문 400+`tabular-nums`, 3-pane/editorial, 설명문 금지. UI 한정.
 
 ## 먼저 어떤 일인지 가른다
 
