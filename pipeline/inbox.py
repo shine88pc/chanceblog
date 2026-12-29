@@ -561,6 +561,15 @@ def _run_time(run):
     return parse_time(run.get("created_at"))
 
 
+_WORKFLOW_FAILURE_ID_RE = re.compile(r"^run:[^:]+:failed$")
+
+
+def is_workflow_failure(item):
+    """'워크플로 실패 — …' action 항목인가(run_items 가 최근 48시간 안 가장 최근 완료 실행이 실패인 워크플로 파일마다 만드는 id `run:<파일 슬러그>:failed`).
+    텔레그램 알림에서는 기본으로 이 항목을 빼되(2026-12-30 운영자 요청 — pipeline/notify.py ENV_OPS_WORKFLOW_FAILURE_ALERT), 이슈 본문·코멘트에는 그대로 싣는다."""
+    return bool(_WORKFLOW_FAILURE_ID_RE.fullmatch(str(getattr(item, "id", "") or "")))
+
+
 def run_items(runs_by_file, annotations, now, repo_url, own=OWN_WORKFLOW, names=None):
     """워크플로 파일마다 main 브랜치의 최근 실행(48시간 창)을 보고 항목을 만든다. 이 모음 자신의 실행·취소·건너뜀·승인 대기는 무시한다.
 
@@ -1717,26 +1726,30 @@ def alert_lines(items):
     return lines
 
 
-DRAFT_ALERTS_MAX = 3         # 한 번의 점검에서 '발행 대기' 알림으로 따로 보내는 초안 PR 의 수(넘는 것은 일반 '확인 필요' 알림 줄로 간다 — 한 실행의 텔레그램 5통 상한 안에서 일반 알림 한 통을 남긴다)
+DRAFT_ALERTS_MAX = 3         # 한 번의 점검에서 '발행 대기' 알림으로 따로 보내는 초안(PR·이슈)의 수(넘는 것은 일반 '확인 필요' 알림 줄로 간다 — 한 실행의 텔레그램 5통 상한 안에서 일반 알림 한 통을 남긴다)
 _DRAFT_WAIT_ID_RE = re.compile(r"^draft:([0-9]{1,9}):wait$")
 
 
 def draft_waiting_alerts(new_items, drafts, repo_url, limit=DRAFT_ALERTS_MAX):
-    """새로 알릴 action 항목 중 '초안 PR 대기'(id `draft:<번호>:wait` 이고 그 번호의 대기 초안이 PR)를 텔레그램 `📝 발행 대기` 알림(pipeline/notify.py 의 notify_draft_waiting)
-    재료로 바꾼다(R2-4, 2026-11-09). 돌려주는 값: ([{channel, title, where, url}, …] 최대 limit 건, 그 알림이 맡은 항목 id 집합).
+    """새로 알릴 action 항목 중 '초안 대기'(id `draft:<번호>:wait`)를 텔레그램 `📝 발행 대기` 알림(pipeline/notify.py 의 notify_draft_waiting) 재료로 바꾼다.
+    돌려주는 값: ([{channel, title, where, url}, …] 최대 limit 건, 그 알림이 맡은 항목 id 집합).
 
-    알림이 맡은 항목은 일반 확인 필요 알림(alert_lines)의 줄에서 빼야 한다 — 같은 초안이 텔레그램에 두 번 가지 않게(호출하는 쪽이 한다). 일반 알림에 PR 초안이 남는 것은
-    limit 을 넘는 때뿐이다. 이슈 초안(티스토리·네이버 패키지)은 예전 그대로 일반 알림이다. 제목·채널은 외부(AI·사람) 글이라 draft_items 와 같은 무력화를 거치고(notify 가 한 번 더 소독한다),
-    링크는 번호로 직접 만든다(API 가 준 주소는 쓰지 않는다)."""
-    pulls = {d["number"]: d for d in pending_drafts(drafts) if d["kind"] == "pull"}
+    알림이 맡은 항목은 일반 확인 필요 알림(alert_lines)의 줄에서 빼야 한다 — 같은 초안이 텔레그램에 두 번 가지 않게(호출하는 쪽이 한다). 일반 알림에 초안이 남는 것은
+    limit 을 넘는 때뿐이다. 초안 PR(Chance 승인 흐름, R2-4 2026-11-09)과 초안 이슈(티스토리·네이버 초안 패키지 — 2026-12-30 운영자 확정)를 모두 이 알림으로 보낸다:
+    PR 은 `PR #N — 읽고 병합하면 공개, 닫으면 폐기됩니다` 와 `/pull/N` 버튼, 이슈는 `GitHub 이슈 #N 를 열어 본문을 복사해 붙여넣고 발행하세요` 와 `/issues/N` 버튼이다.
+    제목·채널은 외부(AI·사람) 글이라 draft_items 와 같은 무력화를 거치고(notify 가 한 번 더 소독한다), 링크는 번호로 직접 만든다(API 가 준 주소는 쓰지 않는다)."""
+    pending = {d["number"]: d for d in pending_drafts(drafts) if d["kind"] in ("pull", "issue")}
     out, handled = [], set()
     for item in new_items:
         found = _DRAFT_WAIT_ID_RE.fullmatch(item.id)
-        draft = pulls.get(int(found.group(1))) if found else None
+        draft = pending.get(int(found.group(1))) if found else None
         if draft is None or len(out) >= limit:
             continue
         number = draft["number"]
-        out.append({"channel": ext(draft.get("channel") or "", 30) or "채널 표시 없음", "title": _draft_title_text(draft, DRAFT_TITLE_MAX),
-                    "where": f"PR #{number} — 읽고 병합하면 공개, 닫으면 폐기됩니다", "url": f"{repo_url}/pull/{number}"})
+        if draft["kind"] == "pull":
+            where, url = f"PR #{number} — 읽고 병합하면 공개, 닫으면 폐기됩니다", f"{repo_url}/pull/{number}"
+        else:
+            where, url = f"GitHub 이슈 #{number} 를 열어 본문을 복사해 붙여넣고 발행하세요", f"{repo_url}/issues/{number}"
+        out.append({"channel": ext(draft.get("channel") or "", 30) or "채널 표시 없음", "title": _draft_title_text(draft, DRAFT_TITLE_MAX), "where": where, "url": url})
         handled.add(item.id)
     return out, handled

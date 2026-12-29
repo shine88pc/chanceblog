@@ -149,7 +149,10 @@ class BoardSeesTheMakersTest(unittest.TestCase):
         self.assertEqual(body.count("초안 대기 — 맛집 지도 만드는 법"), 1)
         self.assertEqual(inbox.parse_marker(body).items, ("draft:41:wait",))
         self.assertEqual(len(fake.comments[self.inbox_issue(fake)["number"]]), 1)
-        self.assertIn("초안 대기 — 맛집 지도 만드는 법", net.bodies()[0]["text"])
+        # 2026-12-30 운영자 확정: 티스토리·네이버 초안 패키지 이슈도 일반 "확인 필요" 통이 아니라 `📝 발행 대기` 한 건씩으로 간다(이슈 번호·복사 상자 안내 버튼)
+        phone = net.bodies()[0]
+        self.assertEqual(phone["text"], f"{notify.MEMO_MARK} <b>발행 대기</b> — 티스토리: 맛집 지도 만드는 법\n→ GitHub 이슈 #41 를 열어 본문을 복사해 붙여넣고 발행하세요")
+        self.assertNotIn("reply_markup", phone)         # 이 가짜 저장소 주소(octo/blog)는 버튼 허용 목록 밖 — 실제 저장소 주소 버튼은 test_draft_followups 가 본다
 
     def test_the_next_check_sends_neither_a_comment_nor_a_phone_alert_again(self):
         fake, root = self.world(chance_pr=True, package_issue=True)
@@ -161,7 +164,7 @@ class BoardSeesTheMakersTest(unittest.TestCase):
         self.assertEqual(len(fake.comments[self.inbox_issue(fake)["number"]]), 1)
 
     def test_two_new_drafts_in_one_check_are_one_comment_and_two_phone_messages(self):
-        # 의도한 갱신(R2-4, 2026-11-09): 이름은 '한 통'이었다. 이제 초안 PR 은 `📝 발행 대기` 한 통, 티스토리 초안 이슈는 일반 '확인 필요' 한 통(PR 초안은 일반 통에서 빠진다)이라 두 통이다.
+        # 의도한 갱신(R2-4, 2026-11-09 + 2026-12-30 초안 패키지): 초안 PR 은 `📝 발행 대기` 한 통, 티스토리 초안 이슈도 `📝 발행 대기` 한 통이라 두 통이다(일반 '확인 필요' 통은 없다).
         # 코멘트(@멘션)는 예전처럼 하나이고 두 초안이 모두 들어 있다.
         fake, root = self.world(chance_pr=True, package_issue=True)
         code, net = self.check(fake, root)
@@ -170,11 +173,11 @@ class BoardSeesTheMakersTest(unittest.TestCase):
         self.assertEqual(len(comments), 1)
         self.assertIn("승인 대기 글 / Waiting post", comments[0])
         self.assertIn("맛집 지도 만드는 법", comments[0])
-        waiting, general = (body["text"] for body in net.bodies())
-        self.assertTrue(waiting.startswith(f"{notify.MEMO_MARK} <b>발행 대기</b> — Chance: 승인 대기 글 / Waiting post\n"))
-        self.assertTrue(general.startswith(f"{notify.PIN_MARK} 확인 필요 모음 — 새로 해야 할 일 1건\n"))
-        self.assertIn("맛집 지도 만드는 법", general)
-        self.assertNotIn("승인 대기 글", general)
+        first, second = (body["text"] for body in net.bodies())
+        self.assertTrue(first.startswith(f"{notify.MEMO_MARK} <b>발행 대기</b> — Chance: 승인 대기 글 / Waiting post\n"))
+        self.assertTrue(second.startswith(f"{notify.MEMO_MARK} <b>발행 대기</b> — 티스토리: 맛집 지도 만드는 법\n"))
+        self.assertIn("GitHub 이슈 #41 를 열어 본문을 복사해 붙여넣고 발행하세요", second)
+        self.assertNotIn("확인 필요 모음 — 새로 해야 할 일", first + second)
 
     def test_without_the_telegram_secrets_the_board_and_the_comment_are_the_same(self):
         fake, root = self.world(chance_pr=True, package_issue=True)
@@ -274,16 +277,16 @@ class ChanceblogWorkflowTest(unittest.TestCase):
             self.assertFalse(runs and alert, flow)
 
     def test_the_connections_are_written_down_where_the_docs_and_the_code_agree(self):
-        """R2-4(2026-11-09)에 갱신: Chance 승인 PR 은 만들어진 직후 pipeline/draft_flow.py 가 ops-inbox 를 수동 실행으로 부르고(워크플로 파일은 그대로) 그 점검이 텔레그램
-        `📝 발행 대기`(notify_draft_waiting)를 보낸다. 티스토리·네이버 초안 패키지는 아직 잇지 않았다 — 그 경로(issue_package·run._package_deliver)·초안 규칙(drafts.py)·Chance 엔진(generator.py)은
-        알림·모음 호출을 갖지 않는다(옛 시험은 draft_flow.py 도 갖지 않는다고 못박았다 — 이제 draft_flow.py 만 모음 호출을 갖고 알림은 여전히 직접 보내지 않는다).
+        """R2-4(2026-11-09)·2026-12-30 갱신: Chance 승인 PR 은 만들어진 직후 pipeline/draft_flow.py 가 ops-inbox 를 수동 실행으로 부르고(워크플로 파일은 그대로) 그 점검이 텔레그램
+        `📝 발행 대기`(notify_draft_waiting)를 보낸다. 티스토리·네이버 초안 패키지도 2026-12-30 부터 그 점검이 새 초안 이슈를 한 건씩 발행 대기로 보낸다 — 그 경로(issue_package·run._package_deliver)·초안 규칙(drafts.py)·Chance 엔진(generator.py)은
+        여전히 알림·모음 호출을 갖지 않는다(옛 시험은 draft_flow.py 도 갖지 않는다고 못박았다 — 이제 draft_flow.py 만 모음 호출을 갖고 알림은 여전히 직접 보내지 않는다).
         연결을 더 넓히면 이 시험과 ARCHITECTURE §4-2-1 의 '초안 생성 직후 연결' 단락을 함께 고친다."""
         guide = (REAL / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
         start = guide.index("### 4-2-1.")
         section = guide[start:guide.index("\n## ", start)]
         self.assertIn("**초안 생성 직후 연결**", section)
         tail = section.split("**초안 생성 직후 연결**")[1]
-        for word in ("ops-inbox.yml", "notify_draft_waiting", "pipeline/draft_flow.py", "티스토리·네이버 초안 패키지는 **아직 연결하지 않았다**", "R2, 2026-11-09"):
+        for word in ("ops-inbox.yml", "notify_draft_waiting", "pipeline/draft_flow.py", "티스토리·네이버 초안 패키지도 **2026-12-30 운영자 확정으로 이었다**", "R2, 2026-11-09"):
             self.assertIn(word, tail)
         self.assertNotIn("**켜기 전에 연결할 것**", section)
         flow = (REAL / "pipeline" / "draft_flow.py").read_text(encoding="utf-8")
@@ -315,8 +318,8 @@ class ChanceblogWorkflowTest(unittest.TestCase):
                 called = set(re.findall(r"gh workflow run (\S+)", (REAL / ".github" / "workflows" / name).read_text(encoding="utf-8")))
                 self.assertLessEqual(called, {"pages.yml"}, f"{name} 이 pages.yml 말고 다른 워크플로를 부른다(모음 즉시 실행을 이으려면 문서와 이 시험을 함께 고친다)")
 
-    def test_the_operator_docs_say_where_the_waiting_alert_is_connected_and_where_it_is_not(self):
-        """R2-4(2026-11-09)에 갱신. 기능(`notify_draft_waiting`)은 Chance 승인 PR 에 이어졌고(초안 PR 을 연 직후 모음을 바로 돌리고 그 점검이 보낸다) 티스토리·네이버 초안 패키지에는 아직 잇지 않았다.
+    def test_the_operator_docs_say_where_the_waiting_alert_is_connected(self):
+        """R2-4(2026-11-09)·2026-12-30 갱신. 기능(`notify_draft_waiting`)은 Chance 승인 PR 과 티스토리·네이버 초안 패키지 모두에 이어졌다(모음의 점검이 한 건씩 보낸다).
         승인 흐름(`pr`)에서는 새 글 알림 단계가 돌지 않는다(글을 main 에 커밋하지 않아서). 운영자가 읽는 두 곳이 이 셋을 같게 말해야 한다(INT 검증 N1): TELEGRAM_SETUP.md §1 표의 '발행 대기' 행과 ACTIONS_GUIDE 3-18 '무엇이 오나'."""
         telegram = (REAL / ".github" / "editorial" / "TELEGRAM_SETUP.md").read_text(encoding="utf-8")
         row = next(line for line in telegram.splitlines() if line.startswith("| 발행 대기 |"))
@@ -329,7 +332,8 @@ class ChanceblogWorkflowTest(unittest.TestCase):
                 self.assertIn("notify_draft_waiting", text)
                 self.assertIn("확인 필요 모음", text)           # Chance 승인 PR 의 발행 대기는 모음의 점검이 보낸다
                 self.assertIn("R2, 2026-11-09", text)
-                self.assertIn("연결하지 않았", text)            # 티스토리·네이버 초안 패키지는 아직이다
+                self.assertIn("2026-12-30", text)             # 티스토리·네이버 초안 패키지도 이어졌다
+                self.assertIn("초안 패키지", text)
                 self.assertIn("승인 흐름", text)                # 승인 흐름(pr)에서는 새 글 알림 단계도 돌지 않는다
                 self.assertNotIn("병합된 뒤", text)
                 self.assertNotIn("(**예정**)", text)

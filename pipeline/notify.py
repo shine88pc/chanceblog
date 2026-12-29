@@ -56,6 +56,13 @@ ROOT = Path(__file__).resolve().parent.parent
 
 ENV_TOKEN = "TELEGRAM_BOT_TOKEN"
 ENV_CHAT = "TELEGRAM_CHAT_ID"
+# ---- 기본 꺼짐 알림 스위치(2026-12-30 운영자 요청: @Blog_Auto_Bot 으로 오던 GitHub 실패 알림 둘을 끄기) ----
+# 값이 이 이름의 환경변수로 '1'·'true'·'yes'·'on' 일 때만 그 알림을 보낸다. 값이 없거나 그 밖의 값이면 꺼짐(보내지 않음).
+#   ENV_MAIN_CHECK_ALERT:              🚨 main 검사 실패 알림(guardrails.yml 의 alert 잡 → `main-check-failed`)
+#   ENV_OPS_WORKFLOW_FAILURE_ALERT:    📌 확인 필요 모음 알림에서 '워크플로 실패 — …' 줄(scripts/ops_inbox.py)
+ENV_MAIN_CHECK_ALERT = "TELEGRAM_MAIN_CHECK_ALERT"
+ENV_OPS_WORKFLOW_FAILURE_ALERT = "TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT"
+ALERT_ON_VALUES = ("1", "true", "yes", "on")
 API_BASE = "https://api.telegram.org"
 TIMEOUT_SECONDS = 15            # 요청 하나의 소켓 제한
 RETRY_AFTER_MAX = 10            # 429 의 retry_after 를 기다리는 시간의 상한(초)
@@ -82,6 +89,7 @@ GIT_TIMEOUT = 30
 MAX_NEW_FILES = 10              # 한 커밋에서 알리는 새 글 파일의 상한(그 이상은 이상 징후)
 
 SKIP_LINE = "텔레그램 알림: 건너뜀(시크릿 없음)"
+SKIP_MAIN_CHECK_ALERT_LINE = "텔레그램 알림: 건너뜀(설정 꺼짐 — main 검사 실패 알림)"
 WARNING_LINE = ("::warning::텔레그램 알림을 보내지 못했습니다. 이유는 바로 앞 로그 줄에 있고, "
                 "Actions 의 '[공통] 텔레그램 알림 시험' 으로 연결을 점검할 수 있습니다(글 게시에는 영향이 없습니다).")
 ERROR_LINE = "::error::텔레그램 알림 시험이 실패했습니다. 이유와 조치는 실행 요약과 바로 앞 로그 줄에 있습니다."
@@ -1478,9 +1486,18 @@ def run_test(notifier, environ, out, now=None):
     return 1
 
 
+def alert_switch_enabled(environ, name):
+    """기본 꺼짐 스위치(2026-12-30). environ[name] 이 켜짐 낱말(1·true·yes·on, 앞뒤 공백·대소문자 무시)일 때만 참이다 — 없거나 빈 값·모르는 값이면 거짓(알림을 보내지 않는다)."""
+    return str((environ or {}).get(name) or "").strip().lower() in ALERT_ON_VALUES
+
+
 def run_main_check_failed(notifier, environ, out):
     """guardrails 의 alert 잡이 부른다. 값은 명령 줄이 아니라 Actions 가 주는 환경변수(GITHUB_SHA·GITHUB_ACTOR·GITHUB_REPOSITORY·GITHUB_RUN_ID)에서만 읽는다.
+    이 알림은 2026-12-30 운영자 요청으로 기본 꺼짐이다 — 켜짐 스위치(ENV_MAIN_CHECK_ALERT)가 있을 때만 보낸다.
     알림은 보조라 보내지 못해도 종료 코드는 0 이다(검사 실패 자체는 앞 단계가 이미 빨갛게 보인다)."""
+    if not alert_switch_enabled(environ, ENV_MAIN_CHECK_ALERT):
+        out(SKIP_MAIN_CHECK_ALERT_LINE)
+        return 0
     if not notifier.enabled:
         out(SKIP_LINE)
         return 0
