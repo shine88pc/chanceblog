@@ -788,6 +788,17 @@ class InboxSendsTheWaitingAlertTest(unittest.TestCase):
         buttons = net.bodies()[0]["reply_markup"]["inline_keyboard"][0]
         self.assertEqual([(button["text"], button["url"]) for button in buttons], [("열기", f"https://github.com/{REAL_REPO}/pull/15")])
 
+    def test_the_issue_button_opens_the_draft_issue_for_the_real_repository(self):
+        """2026-12-30: 티스토리·네이버 초안 패키지 이슈의 `📝 발행 대기` 버튼은 그 이슈 주소를 연다(모음 이슈가 아니다)."""
+        fake, root = self.world(pr_numbers=(), issue_drafts=True)
+        fake.repo = REAL_REPO
+        net = FakeNet()
+        environ = dict(OPS_ENV, GITHUB_REPOSITORY=REAL_REPO, GITHUB_STEP_SUMMARY=str(self.tmp / "summary.md"), **TELEGRAM_ENV)
+        with patched_network(net):
+            oi.run(environ, fake, h.NOW, root, self.out.append, sleep=lambda seconds: None)
+        buttons = net.bodies()[0]["reply_markup"]["inline_keyboard"][0]
+        self.assertEqual([(button["text"], button["url"]) for button in buttons], [("열기", f"https://github.com/{REAL_REPO}/issues/41")])
+
     def test_the_next_check_and_a_changed_pull_state_send_nothing_more(self):
         fake, root = self.world()
         net = FakeNet()
@@ -798,16 +809,17 @@ class InboxSendsTheWaitingAlertTest(unittest.TestCase):
         self.assertEqual(net.calls, 1)
         self.assertEqual(len(fake.comments[self.inbox_number(fake)]), 1)
 
-    def test_an_issue_draft_next_to_a_pull_request_draft_keeps_the_general_message_for_the_issue_only(self):
+    def test_an_issue_draft_next_to_a_pull_request_draft_is_also_one_waiting_message(self):
+        """2026-12-30: 티스토리·네이버 초안 패키지 이슈도 초안 PR 처럼 `📝 발행 대기` 한 통씩으로 가고 일반 '확인 필요' 통에는 되풀이되지 않는다."""
         fake, root = self.world(issue_drafts=True)
         net = FakeNet()
         self.check(fake, root, net)
         texts = [body["text"] for body in net.bodies()]
         self.assertEqual(len(texts), 2)
         self.assertTrue(texts[0].startswith(f"{notify.MEMO_MARK} <b>발행 대기</b> — Chance: "))
-        self.assertTrue(texts[1].startswith(f"{notify.PIN_MARK} 확인 필요 모음 — 새로 해야 할 일 1건\n"))
-        self.assertIn("초안 대기 — 맛집 지도 만드는 법", texts[1])
-        self.assertNotIn("승인 대기 글", texts[1])                                      # PR 초안은 일반 통에 되풀이되지 않는다
+        self.assertEqual(texts[1], f"{notify.MEMO_MARK} <b>발행 대기</b> — 티스토리: 맛집 지도 만드는 법\n→ GitHub 이슈 #41 를 열어 본문을 복사해 붙여넣고 발행하세요")
+        self.assertFalse(any(text.startswith(f"{notify.PIN_MARK} 확인 필요 모음") for text in texts))
+        self.assertNotIn("초안 대기 — 맛집 지도 만드는 법", texts[1])
         self.assertEqual(len(fake.comments[self.inbox_number(fake)]), 1)
         self.assertIn("승인 대기 글", fake.comments[self.inbox_number(fake)][0])         # 코멘트에는 둘 다 있다
 
@@ -858,12 +870,15 @@ class DraftWaitingAlertsPureTest(unittest.TestCase):
     def new_items(self, drafts, pulls=()):
         return [i for i in inbox.build_items(snap(drafts=drafts, pulls=list(pulls))) if i.level == "action" and i.id.startswith("draft:")]
 
-    def test_only_waiting_pull_request_drafts_become_waiting_alerts(self):
+    def test_waiting_pull_request_and_issue_drafts_become_waiting_alerts(self):
         drafts = [pr_draft(15), h.make_draft(41, hours=3), pr_draft(16, hours=100)]
         items = self.new_items(drafts)
         alerts, handled = inbox.draft_waiting_alerts(items, drafts, URL)
-        self.assertEqual(handled, {"draft:15:wait"})
-        self.assertEqual(alerts, [{"channel": "Chance", "title": "승인 대기 글", "where": "PR #15 — 읽고 병합하면 공개, 닫으면 폐기됩니다", "url": f"{URL}/pull/15"}])
+        self.assertEqual(handled, {"draft:15:wait", "draft:41:wait"})
+        self.assertEqual(alerts, [
+            {"channel": "Chance", "title": "승인 대기 글", "where": "PR #15 — 읽고 병합하면 공개, 닫으면 폐기됩니다", "url": f"{URL}/pull/15"},
+            {"channel": "티스토리", "title": "시험 글", "where": "GitHub 이슈 #41 를 열어 본문을 복사해 붙여넣고 발행하세요", "url": f"{URL}/issues/41"},
+        ])       # 오래된 초안(16, hours=100)은 확인 항목이라 새 알림 재료가 아니다
 
     def test_the_limit_and_the_order_follow_the_items(self):
         drafts = [pr_draft(n) for n in (21, 22, 23, 24)]
@@ -882,9 +897,13 @@ class DraftWaitingAlertsPureTest(unittest.TestCase):
         self.assertEqual(inbox.draft_waiting_alerts(self.new_items([pr_draft(15)]), [], URL), ([], set()))
         self.assertEqual(inbox.draft_waiting_alerts(self.new_items([pr_draft(15)]), None, URL), ([], set()))
 
-    def test_an_issue_draft_with_the_same_number_is_never_turned_into_a_pull_alert(self):
+    def test_an_issue_draft_becomes_an_issue_waiting_alert_not_a_pull_alert(self):
         drafts = [h.make_draft(15, hours=3)]
-        self.assertEqual(inbox.draft_waiting_alerts(self.new_items(drafts), drafts, URL), ([], set()))
+        alerts, handled = inbox.draft_waiting_alerts(self.new_items(drafts), drafts, URL)
+        self.assertEqual(handled, {"draft:15:wait"})
+        self.assertEqual(alerts[0]["url"], f"{URL}/issues/15")                          # 이슈 초안은 /issues/N · 발행 안내
+        self.assertIn("GitHub 이슈 #15", alerts[0]["where"])
+        self.assertNotIn("PR #15", alerts[0]["where"])
 
     def test_a_draft_without_a_channel_label_and_hostile_text_stay_inert(self):
         evil = "[초안] @everyone <b>x</b> [피싱](https://evil.example/x) ::error::위조"
@@ -968,9 +987,10 @@ def inbox_alert_off_digest():
 
 
 DRAFT_FLOW_OFF_DIGEST = "91b2cf89f43ed84def71a6e78e15628272d521677da2fc03544068a43e647d80"
-# 2026-12-30 갱신: '실패한 워크플로' 세계(failed_run)의 텔레그램 통에서 `워크플로 실패 — …` 항목이 기본 꺼짐으로 빠지고 안내 한 줄이 붙는다
-# (운영자 요청 — @Blog_Auto_Bot 의 GitHub 실패 알림 둘 끄기, tests/test_telegram_failure_alerts.py). 나머지 세 세계는 그대로다.
-INBOX_ALERT_OFF_DIGEST = "3c8858319046a2b695bb0c608376ac564bf1f2c1335a95095066cca05e26f43e"
+# 2026-12-30 갱신 두 가지: ① '실패한 워크플로' 세계(failed_run)의 텔레그램 통에서 `워크플로 실패 — …` 항목이 기본 꺼짐으로 빠지고 안내 한 줄이 붙는다
+# (@Blog_Auto_Bot GitHub 실패 알림 둘 끄기, tests/test_telegram_failure_alerts.py) ② '초안 이슈' 세계(issue_draft)의 텔레그램이 일반 `📌 확인 필요 모음` 이 아니라
+# `📝 발행 대기 — 티스토리: 맛집 지도 만드는 법` 한 통으로 간다(2026-12-30 운영자 확정 — 티스토리·네이버 초안 패키지 발행 대기 알림). 나머지 두 세계는 그대로다.
+INBOX_ALERT_OFF_DIGEST = "8bae0f4d8a88f633c0855774d1aa9b69320518f22b7671619283f476ebd2014a"
 
 
 class DispatchOffStateUnchangedTest(unittest.TestCase):
@@ -1014,7 +1034,7 @@ class AlertPathTableTest(unittest.TestCase):
         self.assertIn("`STALE`(경고)이 함께 남는다(R2-2)", watchdog[1])
         for cells in rows.values():
             self.assertTrue(all(cells), cells)
-        for gap in ("병합 뒤 '새 글 공개' 텔레그램이 없다", "티스토리·네이버 초안 패키지는 즉시 갱신·`발행 대기`가 아직 이어지지 않았다", "점검이 실패하면 정기 갱신", "켠 뒤 처음 관측한다"):
+        for gap in ("병합 뒤 '새 글 공개' 텔레그램이 없다", "티스토리·네이버 초안 패키지의 `발행 대기`는 예약된 확인 필요 모음 점검(최대 약 2시간, GitHub 가 늦추면 더)에 기대고 생성 직후 즉시 알림·즉시 갱신 요청은 없다", "점검이 실패하면 정기 갱신", "켠 뒤 처음 관측한다"):
             self.assertIn(gap, gaps)
 
     def test_the_new_post_alert_row_is_what_the_workflow_does(self):
@@ -1028,11 +1048,11 @@ class AlertPathTableTest(unittest.TestCase):
                     pushed = "true" if evaluate(commit["if"], event, inputs, flow) else ""
                     self.assertEqual(evaluate(alert["if"], event, inputs, flow, pushed=pushed), expected)
 
-    def test_the_waiting_row_is_what_the_code_does_only_for_pull_request_drafts(self):
+    def test_the_waiting_row_is_what_the_code_does_for_pull_request_and_issue_drafts(self):
         drafts = [pr_draft(15), h.make_draft(41, hours=3)]
         items = [i for i in inbox.build_items(snap(drafts=drafts)) if i.level == "action"]
         alerts, handled = inbox.draft_waiting_alerts(items, drafts, URL)
-        self.assertEqual((len(alerts), handled), (1, {"draft:15:wait"}))                    # 이슈 초안(티스토리·네이버 패키지)은 아직 이어지지 않았다
+        self.assertEqual((len(alerts), handled), (2, {"draft:15:wait", "draft:41:wait"}))                    # 2026-12-30 부터 이슈 초안(티스토리·네이버 패키지)도 발행 대기로 간다
 
     def test_every_row_that_names_a_workflow_or_script_names_an_existing_one(self):
         rows, _gaps = path_table()

@@ -7,30 +7,33 @@
 
 ---
 
-## [2026-12-30] Pickle – BLOGFAILOFF: `@Blog_Auto_Bot` GitHub 실패 알림 둘 기본 꺼짐 스위치(확인 필요 모음의 '워크플로 실패' 줄·main 검사 실패)
+## [2026-12-30] Pickle – BLOGFAILOFF: `@Blog_Auto_Bot` GitHub 실패 알림 둘 기본 꺼짐 스위치 + 네이버·티스토리 초안 패키지 발행 대기 알림
 
 **작업자**: Pickle
-**대상**: `pipeline/notify.py`·`pipeline/inbox.py`·`scripts/ops_inbox.py`, `tests/test_notify_main_check.py`·`tests/test_telegram_failure_alerts.py`(새)·`tests/test_draft_followups.py`(지문 1개), `.github/editorial/TELEGRAM_SETUP.md`·`docs/OPS_INBOX.md`·`docs/ARCHITECTURE.md`·`WORKLOG.md`·`인수인계/작업현황판.md` (워크플로 파일 0줄)
+**대상**: `pipeline/notify.py`·`pipeline/inbox.py`·`scripts/ops_inbox.py`, `tests/test_notify_main_check.py`·`tests/test_telegram_failure_alerts.py`(새)·`tests/test_draft_followups.py`·`tests/test_batch2_integration.py`, `.github/editorial/TELEGRAM_SETUP.md`·`docs/OPS_INBOX.md`·`docs/ARCHITECTURE.md`·`docs/ACTIONS_GUIDE.md`·`WORKLOG.md`·`인수인계/작업현황판.md` (워크플로 파일 0줄)
 **등급**: T2 — `pipeline/`·`scripts/` 코드 변경. 운영자 요청(총괄(몽실이) `[설계·개발 요청]` 1번 — 운영자 캡처 IMG_5821, 12-20: `@Blog_Auto_Bot` 으로 오는 GitHub 실패 알림 둘 OFF). PR OPEN — 병합은 총괄·운영자 검토 뒤.
 **목적**: 운영자 휴대폰의 `@Blog_Auto_Bot` 으로 오던 ① `🚨 main 검사 실패 — … Blogger·네이버 발행이 멈췄을 수 있습니다` ② `📌 확인 필요 모음 — 새로 해야 할 일 1건 • 워크플로 실패 — [공통] 저장소 규칙·테스트 자동 검사` 를 안 오게 한다. 다른 정상 알림(새 글·발행 대기·확인 필요 모음의 다른 항목)과 이슈 본문·코멘트는 그대로 둔다.
+**추가 확정(같은 날 00:45 KST, 총괄(몽실이) `#총괄-검토` `ts: 1798559159.485829`)**: 운영자 확인으로 네이버·티스토리 발행(초안 패키지) 알림도 `@Blog_Auto_Bot` 으로 ON. `naver.yml`·`tistory.yml` 은 텔레그램 시크릿을 넘기지 않고 `pipeline/run.py` 의 초안 패키지 경로(`_package_deliver`)도 알림을 부르지 않아, 워크플로 파일을 못 바꾸는 대신(`workflows` 쓰기 권한 없음) 기존 블로그 봇 비밀로 돌는 확인 필요 모음 점검이 새 초안 이슈를 `📝 발행 대기`로 한 건씩 보내게 이었다(아래).
 
 ### 변경 사항
 - **발송원**(둘 다 `shine88pc/chanceblog`): ① `guardrails.yml` 의 `alert` 잡(111행)·`python -m pipeline.notify main-check-failed`(117행) → `pipeline/notify.py` `run_main_check_failed`(1494행)·`format_main_check_failed`(747행) ② `ops-inbox.yml` → `scripts/ops_inbox.py` `make_alert`(750행) → `pipeline/notify.py` `notify_ops_alert`(595행)·문구 608행, 항목은 `pipeline/inbox.py` `run_items` 의 `run:<슬러그>:failed`(608행, `워크플로 실패 — …`).
 - **`pipeline/notify.py`**: 독립 스위치 둘 `TELEGRAM_MAIN_CHECK_ALERT`·`TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT`(63–64행, 기본 false — 값이 1·true·yes·on 일 때만 켜짐: `alert_switch_enabled` 1489행)와 `SKIP_MAIN_CHECK_ALERT_LINE`(92행). `run_main_check_failed` 는 스위치가 꺼져 있으면 시크릿 검사 전에 `텔레그램 알림: 건너뜀(설정 꺼짐 — main 검사 실패 알림)` 한 줄만 남기고 0 으로 끝난다.
 - **`pipeline/inbox.py`**: `is_workflow_failure(item)`(567행) — id 가 `run:<슬러그>:failed` 인 action 항목 판별(순수 함수).
-- **`scripts/ops_inbox.py`**: `make_alert` 가 기본으로 워크플로 실패 항목을 텔레그램 일반 통에서 빼고, 뺀 게 있으면 `[참고] 텔레그램 알림: 워크플로 실패 N건은 기본 꺼짐이라 보내지 않았습니다(이슈·코멘트에는 그대로 실립니다)`(67행 문구) 한 줄을 남긴다. 남는 항목이 없으면 그 통을 아예 보내지 않는다. 초안 PR `📝 발행 대기` 와 다른 항목 알림은 그대로.
+- **`scripts/ops_inbox.py`**: `make_alert` 가 기본으로 워크플로 실패 항목을 텔레그램 일반 통에서 빼고, 뺀 게 있으면 `[참고] 텔레그램 알림: 워크플로 실패 N건은 기본 꺼짐이라 보내지 않았습니다(이슈·코멘트에는 그대로 실립니다)`(67행 문구) 한 줄을 남긴다. 남는 항목이 없으면 그 통을 아예 보내지 않는다. 초안 `📝 발행 대기` 와 다른 항목 알림은 그대로.
+- **네이버·티스토리 초안 패키지 발행 대기 알림(A안, 워크플로 변경 0줄)**: `pipeline/inbox.py` `draft_waiting_alerts` 가 초안 PR 뿐 아니라 초안 이슈(`draft:<번호>:wait`, 티스토리·네이버 초안 패키지)도 받아 `📝 발행 대기 — 네이버·티스토리: 제목 → GitHub 이슈 #N 를 열어 본문을 복사해 붙여넣고 발행하세요`(버튼 `열기` = 그 이슈) 재료로 돌려준다. `ops_inbox.make_alert` 가 그 항목들을 일반 `📌 확인 필요 모음` 통에서 빼므로 같은 초안이 두 번 가지 않는다(한 점검에 따로 보내는 것은 초안 3건까지, 나머지는 일반 통 줄). 이미 `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID` 로 돌는 `ops-inbox.yml` 이 보내므로 워크플로 수정·운영자 조치 없이 병합 뒤 바로 동작한다. 한계: 예약 점검 주기만큼 최대 약 2시간 지연, 문구는 "발행 완료"가 아니라 "발행 대기(초안 준비)". 나중에 생성 직후 즉시 알림을 원하면 `_package_deliver` 에서 텔레그램을 부르게 하고 `naver.yml`·`tistory.yml` 생성 단계 `env` 에 두 시크릿을 더하는 별도 변경(T3 워크플로 포함)이 필요하다.
 - **워크플로 파일은 고치지 않았다**: Pickle GitHub App 에 `workflows` 쓰기 권한이 없어 `.github/workflows/` 변경 push 가 거절된다(`refusing to allow a GitHub App to create or update workflow … without workflows permission`). 그래서 워크플로는 스위치를 넘기지 않고(기본 꺼짐), 나중에 켜려면 `guardrails.yml` alert 단계 `env` 에 `TELEGRAM_MAIN_CHECK_ALERT` 를 저장소 변수(`vars.TELEGRAM_MAIN_CHECK_ALERT`)에 연결, `ops-inbox.yml` 갱신 단계 `env` 에 `TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT` 를 저장소 변수(`vars.TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT`)에 연결하는 T3 워크플로 변경(운영자 또는 workflows 권한 보유자)이 필요하다.
 
 ### 검증 증거
 - `python3 scripts/validate_repo.py`: 오류 0건·경고 3건(기존과 같음 — WORKLOG 링크·LIQUID 둘).
-- 병렬 단위 시험 `python3 scripts/run_unit_parallel.py -j 4 --weights tests/unit_test_weights.json`: 11,273개 통과(건너뜀 15, 빠짐 0).
-- 새 시험: `tests/test_notify_main_check.py` `DefaultOffSwitchTest`(기본 꺼짐·켜짐 낱말·모르는 값 거짓·두 스위치 독립·워크플로가 스위치를 넘기지 않음), 새 모듈 `tests/test_telegram_failure_alerts.py`(10개 — `is_workflow_failure`·`make_alert` 기본 제외/단독이면 무전송/스위치 켜면 포함/다른 스위치와 독립).
-- 지문 시험 1개 갱신: `tests/test_draft_followups.py` `INBOX_ALERT_OFF_DIGEST` — '실패한 워크플로' 세계의 텔레그램 통에서 그 줄이 빠지고 안내 한 줄이 붙는 의도된 변화.
-- `actionlint` 해당 없음(워크플로 변경 0줄).
+- 병렬 단위 시험 `python3 scripts/run_unit_parallel.py -j 4 --weights tests/unit_test_weights.json`: 11,274개 통과(건너뜀 15, 빠짐 0).
+- 새 시험: `tests/test_notify_main_check.py` `DefaultOffSwitchTest`(6개 — 기본 꺼짐·켜짐 낱말·모르는 값 거짓·두 스위치 독립·워크플로가 스위치를 넘기지 않음), 새 모듈 `tests/test_telegram_failure_alerts.py`(10개 — `is_workflow_failure`·`make_alert` 기본 제외/단독이면 무전송/스위치 켜면 포함/다른 스위치와 독립), `tests/test_draft_followups.py` 이슈 초안 발행 대기·버튼 시험.
+- 지문 시험 갱신: `tests/test_draft_followups.py` `INBOX_ALERT_OFF_DIGEST` — '실패한 워크플로' 세계의 텔레그램 통에서 그 줄이 빠지고 안내 한 줄이 붙으며, '초안 이슈' 세계가 일반 `📌` 통 대신 `📝 발행 대기` 한 통으로 가는 의도된 두 변화.
+- `tests/test_batch2_integration.py` 의 초안 패키지·문서 연결 시험을 새 동작·문서(`ARCHITECTURE.md` §4-2-1·§4-5, `TELEGRAM_SETUP.md`, `ACTIONS_GUIDE.md`, `OPS_INBOX.md`)에 맞춰 갱신. `actionlint` 해당 없음(워크플로 변경 0줄).
 
 ### 남은 이슈 / 다음 AI 주의
 - PR 은 OPEN — 병합 전 독립 검증(T2).
 - 워크플로 스위치 연결(켜기용)은 위 T3 변경으로 남긴다. 지금은 꺼진 채로 충분하다.
+- 네이버·티스토리 초안 패키지 알림은 지금은 `ops-inbox` 정기 점검(최대 약 2시간)에 기댄다 — 즉시 알림이 필요해지면 별도 변경.
 
 ---
 
