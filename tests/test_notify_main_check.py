@@ -19,7 +19,8 @@ from notify_helpers import ENV, FakeNet, Clock, http_error, leaks
 from pipeline import notify
 
 SHA = "c4a0853" + "e1f0a2b3c4d5e6f708192a3b4c5d6e7f"
-RUN_ENV = dict(ENV, GITHUB_SHA=SHA, GITHUB_ACTOR="shine88pc", GITHUB_REPOSITORY="shine88pc/chanceblog", GITHUB_RUN_ID="41401574943")
+SWITCH_ON = {notify.ENV_MAIN_CHECK_ALERT: "true"}         # 2026-12-30 부터 이 알림은 기본 꺼짐 — 켜짐 스위치를 준 경우의 예전 동작을 아래 시험들이 본다
+RUN_ENV = dict(ENV, GITHUB_SHA=SHA, GITHUB_ACTOR="shine88pc", GITHUB_REPOSITORY="shine88pc/chanceblog", GITHUB_RUN_ID="41401574943", **SWITCH_ON)
 RUN_URL = "https://github.com/shine88pc/chanceblog/actions/runs/41401574943"
 SENT_LINE = "텔레그램 알림: main 검사 실패를 알렸습니다"
 WORKFLOW = _bootstrap.ROOT / ".github" / "workflows" / "guardrails.yml"
@@ -71,7 +72,7 @@ class FormatTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     def test_without_the_secrets_it_prints_one_line_and_sends_nothing(self):
         for env in ({}, {"TELEGRAM_BOT_TOKEN": nh.TOKEN}, {"TELEGRAM_CHAT_ID": nh.CHAT}):
-            code, lines, net = run_cli("main-check-failed", environ=dict(env, GITHUB_SHA=SHA))
+            code, lines, net = run_cli("main-check-failed", environ=dict(env, GITHUB_SHA=SHA, **SWITCH_ON))
             self.assertEqual((code, lines, net.calls), (0, ["텔레그램 알림: 건너뜀(시크릿 없음)"], 0))
 
     def test_one_plain_message_with_an_open_run_button(self):
@@ -93,7 +94,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual([button["text"] for button in body["reply_markup"]["inline_keyboard"][0]], ["AI 에게 요청하기"])         # 실행 주소가 이상하면 그 버튼만 빠진다
 
     def test_a_run_environment_that_is_missing_still_sends_the_message_with_only_the_request_button(self):
-        code, lines, net = run_cli("main-check-failed", environ=ENV)
+        code, lines, net = run_cli("main-check-failed", environ=dict(ENV, **SWITCH_ON))
         self.assertEqual((code, lines, net.calls), (0, [SENT_LINE], 1))
         self.assertEqual(net.bodies()[0]["reply_markup"], {"inline_keyboard": [[{"text": "AI 에게 요청하기", "url": notify.NEW_ISSUE_URL}]]})
         self.assertIn("(알 수 없음, 올린 사람 알 수 없음)", net.bodies()[0]["text"])
@@ -141,6 +142,48 @@ class CommandTest(unittest.TestCase):
         result = notify.notify_main_check_failed(SHA, "shine88pc", "https://evil.example/runs/1", notifier=notifier)
         self.assertTrue(result.sent)
         self.assertEqual([b["text"] for b in net.bodies()[1]["reply_markup"]["inline_keyboard"][0]], ["AI 에게 요청하기"])      # 허용 목록 밖 주소는 버튼이 되지 않는다
+
+
+class DefaultOffSwitchTest(unittest.TestCase):
+    """2026-12-30 운영자 요청: @Blog_Auto_Bot 으로 오던 main 검사 실패 알림을 기본 꺼짐으로 둔다(독립 스위치 TELEGRAM_MAIN_CHECK_ALERT, 기본 false)."""
+
+    def env_without_switch(self, **extra):
+        env = dict(ENV, GITHUB_SHA=SHA, GITHUB_ACTOR="shine88pc", GITHUB_REPOSITORY="shine88pc/chanceblog", GITHUB_RUN_ID="41401574943")
+        env.pop(notify.ENV_MAIN_CHECK_ALERT, None)
+        env.update({key: value for key, value in extra.items() if value is not None})
+        return env
+
+    def test_without_the_switch_it_sends_nothing_even_with_the_secrets(self):
+        code, lines, net = run_cli("main-check-failed", environ=self.env_without_switch())
+        self.assertEqual((code, lines, net.calls), (0, [notify.SKIP_MAIN_CHECK_ALERT_LINE], 0))
+        self.assertEqual(leaks(*lines), [])
+
+    def test_missing_empty_or_unknown_values_are_off(self):
+        for value in (None, "", "   ", "0", "false", "no", "off", "enabled", "yes please", "truee"):
+            env = self.env_without_switch(**{notify.ENV_MAIN_CHECK_ALERT: value})
+            code, lines, net = run_cli("main-check-failed", environ=env)
+            self.assertEqual((code, lines, net.calls), (0, [notify.SKIP_MAIN_CHECK_ALERT_LINE], 0), repr(value))
+
+    def test_on_values_send_the_message_as_before(self):
+        for value in ("1", "true", "TRUE", " yes ", "On"):
+            env = self.env_without_switch(**{notify.ENV_MAIN_CHECK_ALERT: value})
+            code, lines, net = run_cli("main-check-failed", environ=env)
+            self.assertEqual((code, lines, net.calls), (0, [SENT_LINE], 1), repr(value))
+
+    def test_the_off_switch_comes_before_the_secret_check(self):
+        code, lines, net = run_cli("main-check-failed", environ={"GITHUB_SHA": SHA})
+        self.assertEqual((code, lines, net.calls), (0, [notify.SKIP_MAIN_CHECK_ALERT_LINE], 0))
+
+    def test_the_ops_inbox_switch_is_a_separate_name(self):
+        self.assertNotEqual(notify.ENV_MAIN_CHECK_ALERT, notify.ENV_OPS_WORKFLOW_FAILURE_ALERT)
+        env = self.env_without_switch(**{notify.ENV_OPS_WORKFLOW_FAILURE_ALERT: "true"})
+        code, lines, net = run_cli("main-check-failed", environ=env)
+        self.assertEqual((code, net.calls), (0, 0))         # 다른 알림의 스위치로는 켜지지 않는다
+
+    def test_the_workflow_does_not_pass_the_switch_so_the_default_is_off(self):
+        """guardrails.yml 의 alert 잡 env 에는 이 스위치가 없다(워크플로 파일은 AI 가 고칠 수 없다 — 켜려면 T3 워크플로 변경). 그래서 기본 꺼짐으로 돈다."""
+        self.assertNotIn(notify.ENV_MAIN_CHECK_ALERT, WORKFLOW.read_text(encoding="utf-8"))
+        self.assertIn(notify.ENV_MAIN_CHECK_ALERT, (_bootstrap.ROOT / "pipeline" / "notify.py").read_text(encoding="utf-8"))
 
 
 class WorkflowTest(unittest.TestCase):

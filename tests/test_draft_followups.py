@@ -968,7 +968,9 @@ def inbox_alert_off_digest():
 
 
 DRAFT_FLOW_OFF_DIGEST = "91b2cf89f43ed84def71a6e78e15628272d521677da2fc03544068a43e647d80"
-INBOX_ALERT_OFF_DIGEST = "982f4b343c456b32aab33d6d46c6bdbcde1d902b36de5b6d1f83b89eead2caac"
+# 2026-12-30 갱신: '실패한 워크플로' 세계(failed_run)의 텔레그램 통에서 `워크플로 실패 — …` 항목이 기본 꺼짐으로 빠지고 안내 한 줄이 붙는다
+# (운영자 요청 — @Blog_Auto_Bot 의 GitHub 실패 알림 둘 끄기, tests/test_telegram_failure_alerts.py). 나머지 세 세계는 그대로다.
+INBOX_ALERT_OFF_DIGEST = "3c8858319046a2b695bb0c608376ac564bf1f2c1335a95095066cca05e26f43e"
 
 
 class DispatchOffStateUnchangedTest(unittest.TestCase):

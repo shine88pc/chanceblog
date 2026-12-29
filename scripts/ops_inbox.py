@@ -17,6 +17,7 @@
       GITHUB_STEP_SUMMARY   Actions 실행 요약 파일(있으면 같은 마크다운을 덧붙인다)
       TELEGRAM_BOT_TOKEN·TELEGRAM_CHAT_ID  둘 다 있으면 코멘트를 쓰는 새 해야 할 일을 휴대폰(텔레그램)으로도 한 통 알린다(pipeline/notify.py).
                             없으면 아무 일도 하지 않고 출력도 그대로다. 알림이 실패해도 코멘트·이슈·종료 코드는 바뀌지 않는다
+      TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT  '워크플로 실패 — …' 항목을 그 텔레그램 통에도 싣는다(2026-12-30 부터 기본 꺼짐 — 값이 1·true·yes·on 일 때만 싣는다. 이슈 본문·코멘트에는 늘 싣는다)
 토큰이 없으면(로컬) 읽기 전용으로 마크다운만 출력한다(인증 없는 공개 API 는 시간당 60회 제한). 열린 이슈 목록(워치독 알림용)은 읽지만 모음 이슈는 읽지도 쓰지도 않는다.
 
 Blogger 초안 게시 확인: 최근 초안함에 올린 기록이 있는 Blogger 블로그는 블로그 공개 피드(<블로그 주소>feeds/posts/summary?alt=json)를 읽어, 운영자가 이미 게시한 글을
@@ -63,6 +64,7 @@ PULL_RETRY_WAIT_SECONDS = 3   # 병합 가능 여부(mergeable)가 아직 계산
 MAX_WORKFLOW_CHARS = 100000   # 워크플로 파일은 앞쪽 이만큼만 읽어 최상위 name 을 찾는다
 ERROR_COMMENT_FAILED = "::error::알림 코멘트를 쓰지 못했습니다. 다음 점검에서 다시 시도합니다. 이유는 실행 로그의 바로 다음 줄에 있습니다."
 ERROR_ISSUE_FAILED = "::error::이슈를 읽거나 쓰지 못했습니다. 이유는 실행 로그의 바로 다음 줄에 있습니다."
+SKIP_WORKFLOW_FAILURE_ALERT_LINE = "[참고] 텔레그램 알림: 워크플로 실패 {count}건은 기본 꺼짐이라 보내지 않았습니다(이슈·코멘트에는 그대로 실립니다)"
 # ::error:: 주석에는 이 고정 문장만 쓴다(R9). 오류 문구는 접고 마스킹한 일반 로그 줄로 따로 낸다
 MAX_PULLS = 8            # PR 은 상세·검사 조회에 호출이 둘씩 들어가므로 처음 8건까지만 본다
 MAX_DRAFT_PAGES = 3      # 열린 `초안` 이슈·PR 은 한 쪽 100건씩 최대 3쪽(300건)까지 읽는다(그보다 많으면 참고 항목으로 알린다)
@@ -749,16 +751,24 @@ def make_alert(environ, out, drafts=(), repo_url=""):
     """텔레그램 시크릿(TELEGRAM_BOT_TOKEN·TELEGRAM_CHAT_ID)이 둘 다 있으면 휴대폰 알림 콜백을, 없으면 None 을 돌려준다(None 이면 이 스크립트의 출력은 예전과 같다).
     콜백은 코멘트와 같은 새 항목의 제목 줄(inbox.alert_lines)을 평문 한 통으로 보낸다. 단 새 항목 중 **초안 PR 대기**(id draft:<번호>:wait 이고 PR)는 일반 '확인 필요' 통에서 빼고
     `📝 발행 대기`(notify_draft_waiting — 어느 PR 을 읽고 병합하면 공개·닫으면 폐기인지 한 줄 + PR 로 가는 버튼)로 한 건씩 따로 보낸다(R2-4, 2026-11-09). 같은 초안이 텔레그램에 두 번
-    가지 않고(일반 통에서 빠진다), 초안 PR 이 없는 점검의 일반 통은 예전과 글자 하나 다르지 않다. drafts·repo_url 을 주지 않으면(옛 호출) 모든 새 항목이 일반 통이다."""
+    가지 않고(일반 통에서 빠진다), 초안 PR 이 없는 점검의 일반 통은 예전과 글자 하나 다르지 않다. drafts·repo_url 을 주지 않으면(옛 호출) 모든 새 항목이 일반 통이다.
+    **워크플로 실패 항목**(inbox.is_workflow_failure — id `run:<슬러그>:failed`)은 2026-12-30 운영자 요청으로 기본 꺼짐이다 — 일반 통에서 빠지고, 남는 항목이 없으면 통을 보내지 않는다
+    (이슈 본문·코멘트에는 그대로 실린다). 켜짐 스위치 TELEGRAM_OPS_WORKFLOW_FAILURE_ALERT 가 있을 때만 일반 통에 다시 싣는다."""
     notifier = notify.Notifier(environ)
     if not notifier.enabled:
         return None
+    workflow_failures = notify.alert_switch_enabled(environ, notify.ENV_OPS_WORKFLOW_FAILURE_ALERT)
 
     def alert(new_items, issue_url):
         waiting, handled = inbox.draft_waiting_alerts(new_items, drafts, repo_url) if repo_url else ([], set())
         for one in waiting:
             notify.log_result(notifier.notify_draft_waiting(one["channel"], one["title"], one["where"], url=one["url"]), out)
         rest = [item for item in new_items if item.id not in handled]
+        if not workflow_failures:
+            skipped = [item for item in rest if inbox.is_workflow_failure(item)]
+            if skipped:
+                out(SKIP_WORKFLOW_FAILURE_ALERT_LINE.format(count=len(skipped)))
+            rest = [item for item in rest if not inbox.is_workflow_failure(item)]
         if rest:
             result = notifier.notify_ops_alert(inbox.alert_lines(rest), issue_url, count=len(rest))
             notify.log_result(result, out)

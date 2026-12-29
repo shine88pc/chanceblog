@@ -561,6 +561,15 @@ def _run_time(run):
     return parse_time(run.get("created_at"))
 
 
+_WORKFLOW_FAILURE_ID_RE = re.compile(r"^run:[^:]+:failed$")
+
+
+def is_workflow_failure(item):
+    """'워크플로 실패 — …' action 항목인가(run_items 가 최근 48시간 안 가장 최근 완료 실행이 실패인 워크플로 파일마다 만드는 id `run:<파일 슬러그>:failed`).
+    텔레그램 알림에서는 기본으로 이 항목을 빼되(2026-12-30 운영자 요청 — pipeline/notify.py ENV_OPS_WORKFLOW_FAILURE_ALERT), 이슈 본문·코멘트에는 그대로 싣는다."""
+    return bool(_WORKFLOW_FAILURE_ID_RE.fullmatch(str(getattr(item, "id", "") or "")))
+
+
 def run_items(runs_by_file, annotations, now, repo_url, own=OWN_WORKFLOW, names=None):
     """워크플로 파일마다 main 브랜치의 최근 실행(48시간 창)을 보고 항목을 만든다. 이 모음 자신의 실행·취소·건너뜀·승인 대기는 무시한다.
 
